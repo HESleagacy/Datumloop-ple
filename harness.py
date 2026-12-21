@@ -73,7 +73,7 @@ COMPAT = {
     "supportsMidConvoToolChanges": False,
 }
 # A model pi's catalog does not know gets these limits; tune them for yours.
-UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}
+UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 512}
 NOTE = (
     "You are working on an engineering task. Your tools act on the task's Linux"
     " container, whose working directory is {workdir}; it has no internet"
@@ -81,6 +81,9 @@ NOTE = (
     " deliverable exactly where and in the format the instruction asks, and"
     " check what you wrote. When you are done, reply with a short summary of"
     " what you delivered and where."
+    " Use the write tool for new files and edit only for existing files."
+    " If an edit fails because the requested output does not exist, create it"
+    " with write. Check that the requested output exists before claiming success."
 )
 TIME_NOTE = (
     " You have about {minutes} minutes in all; leave time to finish the"

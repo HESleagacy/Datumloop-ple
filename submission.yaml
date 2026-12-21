@@ -13,7 +13,8 @@
 # limitations under the License.
 
 name: pi-opus
-model_api: google-cloud/claude-opus-5-5
+model_api: openai-compatible/qwen2.5:1.5b
+model_base_url: https://llm.example.org/v1
 install: >-
   npm ci --prefix {src} --no-fund --no-audit
   && uv venv --python 3.12 /opt/harness/venv
