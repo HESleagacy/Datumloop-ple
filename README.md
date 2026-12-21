@@ -6,7 +6,7 @@ The goal is to turn project briefs, drawings, and spreadsheets into complete eng
 
 ## Status
 
-The untouched official Pi starter is preserved on [`pi-baseline`](https://github.com/HESleagacy/Datumloop-ple/tree/pi-baseline). The next milestone is to validate and build that starter on AWS, then run one checks-only development task. No performance results yet.
+The untouched official Pi starter is preserved on [`pi-baseline`](https://github.com/HESleagacy/Datumloop-ple/tree/pi-baseline). The [AWS baseline experiment](AWS_BASELINE.md) validated the build and recorded our first file-delivery smoke-test improvement. No scored development-task results yet.
 
 We’ll use original fixtures for fast regressions and the official public development set for matched baseline comparisons. The dataset, graders, and experiment logs stay separate from the submission repository.
 
