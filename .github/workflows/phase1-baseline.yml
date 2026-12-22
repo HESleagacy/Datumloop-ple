@@ -112,6 +112,7 @@ jobs:
             ${{ runner.temp }}/phase1-baseline-*/phase1-run.json
             ${{ runner.temp }}/phase1-baseline-*/check/check.json
             ${{ runner.temp }}/phase1-baseline-*/eval/results.json
-            ${{ runner.temp }}/phase1-baseline-*/entry/artifacts/
+            ${{ runner.temp }}/phase1-baseline-*/entry/artifacts/manifest.json
+            ${{ runner.temp }}/phase1-baseline-*/entry/artifacts/*/files/**
           if-no-files-found: warn
           retention-days: 14
