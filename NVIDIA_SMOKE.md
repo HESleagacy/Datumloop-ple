@@ -19,3 +19,7 @@ The GitHub Actions job uses a hosted Ubuntu runner. It builds the entry with the
 3. Open **Actions → NVIDIA PLE smoke**. Both `smoke` and `mcp` must report `PASS`. The job fails if MCP only warns. The kit's warning that this dev model cannot be used for final submission is expected.
 
 A pass shows that Pi produced the expected synthetic outputs through the evaluator, including the MCP result. It doesn't measure performance on real PLE engineering tasks. Keep the NVIDIA key and this dev-only model configuration out of the final submission.
+
+## Compare the prompt change
+
+The separate **NVIDIA paired delivery** workflow runs Q17, a fresh synthetic quantity takeoff requiring two new files. Trigger it with a commit containing `[nvidia-compare]` instead of `[nvidia-smoke]`. Both arms share Nemotron, the 512-token cap, the same pinned kit and limits, and fresh workspaces. The baseline uses the official Pi prompt; the candidate adds the create-vs-edit guidance. The workflow checks that only `harness.py` differs between the staged entries, and keeps the checker outside both entries. Read the job summary for each arm's deliverables, runtime, requests, and token use. One run per arm is a pilot, not proof of generalization.
