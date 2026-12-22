@@ -13,8 +13,8 @@
 # limitations under the License.
 
 name: pi-opus
-model_api: openai-compatible/qwen2.5:1.5b
-model_base_url: https://llm.example.org/v1
+model_api: openai-compatible/nvidia/nemotron-3.5-super-vl-120b-a12b
+model_base_url: https://integrate.api.nvidia.com/v1
 install: >-
   npm ci --prefix {src} --no-fund --no-audit
   && uv venv --python 3.12 /opt/harness/venv
