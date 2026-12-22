@@ -92,6 +92,7 @@ jobs:
           export KIT_DIR="$RUNNER_TEMP/ple"
           export BASELINE_REV="$BASELINE_REV"
           export NVIDIA_ENV_FILE="$RUNNER_TEMP/nvidia.env"
+          export OUTPUT_ROOT="$RUNNER_TEMP/phase1-baseline-$GITHUB_RUN_ID"
           printf 'NVIDIA_API_KEY=%s\n' "$NVIDIA_API_KEY" > "$NVIDIA_ENV_FILE"
           chmod 600 "$NVIDIA_ENV_FILE"
           if [[ "${{ inputs.run_official_task }}" == "true" ]]; then
