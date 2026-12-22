@@ -1,0 +1,113 @@
+name: Phase 1 untouched Pi baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_official_task:
+        description: Download and run one checks-only public dev task
+        required: true
+        default: false
+        type: boolean
+      task_id:
+        description: Checks-only task ID
+        required: true
+        default: wind-diaphragm-shear
+        type: string
+  push:
+    branches: [phase1-nvidia]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase1-pi-baseline
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[phase1]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      KIT_REV: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+      BASELINE_REV: a40b96c4b2acb64f7433a66ce1eba557a0ba6116
+      TASK_ID: ${{ inputs.task_id || 'wind-diaphragm-shear' }}
+    steps:
+      - name: Check out Phase 1 runner
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pinned PLE kit
+        run: |
+          curl -fsSL https://astral.sh/uv/0.14.0/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          git clone --no-checkout https://github.com/HESleagacy/ple.git "$RUNNER_TEMP/ple"
+          git -C "$RUNNER_TEMP/ple" switch --detach "$KIT_REV"
+          docker info --format '{{.Architecture}} | {{.NCPU}} CPUs'
+
+      - name: Download the selected gated dev task
+        if: ${{ inputs.run_official_task == true }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [[ -z "$HF_TOKEN" ]]; then
+            echo "::error::Add HF_TOKEN as a repository Actions secret before running the official task."
+            exit 1
+          fi
+          uv run --python 3.12 --with huggingface_hub python - "$TASK_ID" \
+            "$RUNNER_TEMP/ple-dataset" <<'PY'
+          import os
+          import sys
+          from huggingface_hub import snapshot_download
+
+          task, target = sys.argv[1:]
+          snapshot_download(
+              repo_id="google/physical-engineerings-last-exam",
+              repo_type="dataset",
+              local_dir=target,
+              allow_patterns=[f"tasks/{task}/**"],
+              token=os.environ["HF_TOKEN"],
+          )
+          PY
+
+      - name: Run untouched Pi with NVIDIA
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          if [[ -z "$NVIDIA_API_KEY" ]]; then
+            echo "::error::Add NVIDIA_API_KEY as a repository Actions secret."
+            exit 1
+          fi
+          if [[ "${{ inputs.run_official_task }}" == "true" ]]; then
+            export TASKS_DIR="$RUNNER_TEMP/ple-dataset/tasks"
+          fi
+          export KIT_DIR="$RUNNER_TEMP/ple"
+          export BASELINE_REV="$BASELINE_REV"
+          export NVIDIA_ENV_FILE="$RUNNER_TEMP/nvidia.env"
+          printf 'NVIDIA_API_KEY=%s\n' "$NVIDIA_API_KEY" > "$NVIDIA_ENV_FILE"
+          chmod 600 "$NVIDIA_ENV_FILE"
+          if [[ "${{ inputs.run_official_task }}" == "true" ]]; then
+            "$GITHUB_WORKSPACE/scripts/phase1_baseline.sh" \
+              --task "$TASK_ID"
+          else
+            "$GITHUB_WORKSPACE/scripts/phase1_baseline.sh" --smoke-only
+          fi
+
+      - name: Publish Phase 1 run files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-pi-baseline-${{ github.run_id }}
+          path: |
+            ${{ github.workspace }}/runs/
+            ${{ runner.temp }}/phase1-baseline-*/
+          if-no-files-found: warn
+          retention-days: 14
