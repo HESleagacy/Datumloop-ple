@@ -49,6 +49,7 @@ jobs:
           curl -fsSL https://astral.sh/uv/0.14.0/install.sh | sh
           export PATH="$HOME/.local/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv tool install harbor==0.20.0 --with websockets
           git clone --no-checkout https://github.com/HESleagacy/ple.git "$RUNNER_TEMP/ple"
           git -C "$RUNNER_TEMP/ple" switch --detach "$KIT_REV"
           docker info --format '{{.Architecture}} | {{.NCPU}} CPUs'
@@ -108,7 +109,9 @@ jobs:
         with:
           name: phase1-pi-baseline-${{ github.run_id }}
           path: |
-            ${{ github.workspace }}/runs/
-            ${{ runner.temp }}/phase1-baseline-*/
+            ${{ runner.temp }}/phase1-baseline-*/phase1-run.json
+            ${{ runner.temp }}/phase1-baseline-*/check/check.json
+            ${{ runner.temp }}/phase1-baseline-*/eval/results.json
+            ${{ runner.temp }}/phase1-baseline-*/entry/artifacts/
           if-no-files-found: warn
           retention-days: 14
