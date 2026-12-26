@@ -59,5 +59,5 @@ token budget that Argon rejects with `400`.
 - Individual `bash` calls can run for up to 600 seconds (the protocol maximum).
 - `harness.py` appends the task's remaining minutes to Pi's system prompt, stops Pi 90 seconds before the task deadline, and sends Pi's latest response as `final_message`.
 - Pi is configured (`SETTINGS` in `harness.py`) to retry failed model requests up to 8 times over ~4 minutes, allow up to an hour for silent reasoning streams, and keep Claude's prompt cache warm during long commands.
-- Task MCP servers are passed to Pi via `mcp.json`.
+- Task MCP servers are passed to Pi via `mcp.json`, with `"exposure": "direct"` so that the model sees their tools as normal tools. The untouched starter on `pi-baseline` does not set this.
 - `npm ci` installs exact versions from `package-lock.json`, so every build gets the same packages.

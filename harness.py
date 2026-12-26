@@ -187,8 +187,14 @@ def configure(
     config["models"] = [{"id": model, "name": model, **UNKNOWN_MODEL}]
     models.write_text(json.dumps({"providers": {name: config}}))
   (agent_dir / "settings.json").write_text(json.dumps(SETTINGS))
+  # By default Pi 1.1.0 shows MCP tools only to `codemode` scripts, so the model
+  # never sees them listed. "direct" offers each one as a normal tool.
   servers = {
-      s["name"]: {"url": relay.mcp_url(s["name"]), "timeout": 300}
+      s["name"]: {
+          "url": relay.mcp_url(s["name"]),
+          "timeout": 300,
+          "exposure": "direct",
+      }
       for s in session.mcp_servers
   }
   (agent_dir / "mcp.json").write_text(json.dumps({"mcpServers": servers}))
