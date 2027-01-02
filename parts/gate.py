@@ -45,7 +45,7 @@ import sys
 import urllib.parse
 import uuid
 import zipfile
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, NamedTuple
 from xml.etree import ElementTree
 from xml.parsers import expat
 
@@ -589,6 +589,26 @@ def _models(path: str, data: bytes) -> list[tuple[str, bytes]]:
   return _parts(path, data, ("ifc",), MAX_MODELS)
 
 
+def _left_behind(
+    path: str, data: bytes, changed: list[str], handed: Callable[[str], bool]
+) -> str:
+  """Names the agent's own modules that a program needs and that are not handed in."""
+  own = {}
+  for other in changed:
+    folder, name = posixpath.split(other)
+    if extension(name) == "py" and other != path and not handed(other):
+      own[name[:-3]] = other
+      own.setdefault(posixpath.basename(folder), other)  # a package
+  lost = sorted({own[name] for name in proofread.imports(data) if name in own})
+  if not lost:
+    return ""
+  return (
+      f"imports from {', '.join(lost[:5])}, which the task does not ask for. If only"
+      " the files that it names are kept, the program cannot start: put that code into"
+      " the program itself"
+  )
+
+
 def _title(path: str) -> str:
   """Returns a file's name without its revision: `Loads_rev2.csv` and `loads-P1.csv`."""
   stem = posixpath.splitext(posixpath.basename(path))[0].lower()
@@ -757,6 +777,12 @@ async def check(
           found += [
               (k, remark + text) for k, text in await model_clashes(model, given)
           ]
+      if sources and due and whole and extension(path) == "py" and not anything:
+        lost = _left_behind(
+            path, data, changed,
+            lambda p: p in places.values() or covered(p, folders),
+        )
+        found += [("alone", lost)] if lost else []
       if bare and due and not any(kind in ("empty", "damaged") for kind, _ in found):
         for name, model in _models(path, data):
           remark = f"holds {name}, which " if name else ""
@@ -931,17 +957,39 @@ def describe(files: Listing, workdir: str) -> str:
   return "\n".join(lines[:MAX_MAPPED] + tail)
 
 
-async def _sound(session: taskbridge.Session, path: str, size: int) -> bool:
-  """Whether the gate can find nothing wrong with the file."""
+class Copy(NamedTuple):
+  """A copy of a deliverable, and how sound that was, as `_state` says it."""
+
+  path: str
+  state: int
+
+
+def _opens(path: str, data: bytes) -> bool:
+  """Whether programs can open a file, and what is inside it if it is a package."""
+  ext = extension(path)
+  parts = [(path, data)]
+  if ext == "zip":
+    parts = _parts(path, data, tuple(d for d in DOCUMENTS if d != ext), MAX_OPENED)
+  return not any(
+      proofread.closed(extension(name), part)
+      for name, part in parts
+      if len(part) <= proofread.MAX_OPEN
+  )
+
+
+async def _state(session: taskbridge.Session, path: str, size: int) -> int:
+  """Returns 0 for a broken file, 1 for one that looks whole, 2 if it opens as well."""
   if not size:
-    return False
+    return 0
   if size > MAX_LARGE:
-    return True
+    return 2
   try:
     data = await load(session, path, size)
-    return not await asyncio.to_thread(inspect, path, data)
   except taskbridge.TaskError:
-    return False
+    return 0
+  if await asyncio.to_thread(inspect, path, data):
+    return 0
+  return 2 if await asyncio.to_thread(_opens, path, data) else 1
 
 
 async def keep(
@@ -949,31 +997,41 @@ async def keep(
     named: list[str],
     watched: list[str],
     before: Listing,
-) -> dict[str, str]:
-  """Copies the sound files that the task names, and returns `{path: copy}`."""
+    kept: dict[str, Copy] | None = None,
+) -> dict[str, Copy]:
+  """Copies the files that the task names, unless they are broken.
+
+  Args:
+    session: Active task session.
+    named: Paths from `named_paths`.
+    watched: Folders from `roots`.
+    before: The `snapshot` taken when the task began.
+    kept: Earlier copies. One of a sounder file is not replaced.
+
+  Returns:
+    The new copies, by the path of the file.
+  """
   now = await snapshot(session, watched)
-  copies: dict[str, str] = {}
+  copies: dict[str, Copy] = {}
   folder = f"/tmp/.keep-{uuid.uuid4().hex}"
   for name in named[:MAX_OPENED]:
     path = locate(name, session.workdir, now)
-    if (
-        path in now
-        and path not in copies
-        and before.get(path) != now[path]
-        and await _sound(session, path, now[path][0])
-    ):
-      copies[path] = f"{folder}/{len(copies)}"
+    if path not in now or path in copies or before.get(path) == now[path]:
+      continue
+    state = await _state(session, path, now[path][0])
+    if state and (not kept or path not in kept or state >= kept[path].state):
+      copies[path] = Copy(f"{folder}/{len(copies)}", state)
   if not copies:
     return {}
   steps = [f"mkdir -p {folder}"]
-  steps += [f"cp -p {shlex.quote(p)} {c}" for p, c in copies.items()]
+  steps += [f"cp -p {shlex.quote(p)} {c.path}" for p, c in copies.items()]
   result = await session.exec(" && ".join(steps), timeout_sec=120)
   return copies if result.get("exit_code") == 0 else {}
 
 
 async def restore(
     session: taskbridge.Session,
-    copies: dict[str, str],
+    copies: dict[str, Copy],
     watched: list[str],
     was: Listing | None = None,
 ) -> list[str]:
@@ -989,11 +1047,11 @@ async def restore(
     if was is not None:
       if now.get(path) == was.get(path):
         continue
-    elif path in now and await _sound(session, path, now[path][0]):
+    elif path in now and await _state(session, path, now[path][0]) >= copy.state:
       continue  # changed, perhaps, but nothing shows that it got worse
     folder = shlex.quote(posixpath.dirname(path))
     result = await session.exec(
-        f"mkdir -p {folder} && cp -p {copy} {shlex.quote(path)}",
+        f"mkdir -p {folder} && cp -p {copy.path} {shlex.quote(path)}",
         timeout_sec=120,
     )
     if result.get("exit_code") == 0:

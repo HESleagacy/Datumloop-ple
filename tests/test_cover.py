@@ -222,6 +222,19 @@ class Sweep(TaskCase):
     self.assertEqual(found("gap,30 mm,other.md,4.2"), both)  # of another document
     self.assertEqual(found("gap,rules.md,4.2.1"), both[:0] + both[1:])  # a part of it is a row of its own
 
+  def test_a_demand_before_the_first_clause(self):
+    texts = {"/a/rules.md": "All pipes shall be 20 mm apart.\n\n" + RULES}
+    self.assertEqual([c for _, c, _ in cover.left_out(texts, [])], ["", "4.2", "4.3"])
+
+  def test_a_clause_with_another_value(self):
+    found = lambda row: [c for _, c, _ in cover.left_out({"/a/rules.md": RULES}, ["load,12 kN,rules.md,4.3\n" + row])]
+    for row in ("gap,50 mm,rules.md,4.2", "gap,50,mm,rules.md,4.2", "gap >= 3 mm,rules.md,clause 4.2", "gap,300,mm,rules.md,4.2,row 30"):
+      self.assertEqual(found(row), ["4.2"], row)
+    for row in ("gap,30.0,mm,rules.md,4.2", "gap,0.030 m,rules.md,4.2", "gap,3 cm,rules.md,4.2", "gap,see there,rules.md,4.2", "gap,see page 7,rules.md,4.2",
+                "R-07,gap,see there,rules.md,4.2", "gap,see there,rules_2.md; rules.md,4.2"):
+      self.assertEqual(found(row), [], row)
+    self.assertEqual(found("gap,50 mm,rules.md,4.2\ngap,30 mm,rules.md,4.2"), [])  # another row has it
+
   def test_only_what_is_superseded_itself_is_left_out(self):
     for head, count in (("SUPERSEDED\n", 0), ("Status: superseded\n", 0), ("Rev 3, superseded: rev 2\n", 2), ("Supersedes rev 2.\n", 2)):
       self.assertEqual(len(cover.left_out({"/a/rules.md": head + RULES}, [])), count, head)

@@ -32,7 +32,8 @@ console.log(JSON.stringify(page === '9' ? {error: 'no page 9'} : {data: 'AA', mi
 process.env.TASK_WORKDIR = '/app';
 process.env.HPLE_RECOVERY = '1';
 process.env.HPLE_PATIENCE = '1';
-const {default: register, Failures, Pace, keepTask, limitImages, dropThoughts, passing, silence} = await import('../guide.ts');
+process.env.HPLE_READER = '1';
+const {default: register, registerReader, changes, Failures, Pace, keepTask, limitImages, dropThoughts, passing, silence} = await import('../guide.ts');
 
 const tools = {}, events = {};
 register({registerTool: (tool) => { tools[tool.name] = tool; }, on: (name, handler) => { events[name] = handler; }});
@@ -105,6 +106,23 @@ test('files are filled in for the tools of the task, and only there', async () =
 	const refused = await events.tool_call({toolName: 'files__put', input: {file: '@base64:no'}});
 	assert.equal(refused.block, true);
 	assert.match(refused.reason, /no such file/);
+});
+
+test('who reads the work of another changes nothing in an application', () => {
+	for (const name of ['send_mail', 'mail_server_send_mail', 'updateRecord', 'find_and_replace', 'record_result', 'register_evidence'])
+		assert.equal(changes(`mcp__apps__${name}`, {}), true, name);
+	for (const name of ['get_record', 'list_requests', 'read_draft', 'readDocument', 'whoami', 'download_report'])
+		assert.equal(changes(`mcp__update_desk__${name}`, {}), false, name);
+	assert.equal(changes('mcp__apps__sheet', {action: 'delete_rows'}), true);
+	assert.equal(changes('mcp__apps__sheet', {action: 'read', text: 'delete'}), false);
+	assert.equal(changes('mcp__apps__update_view', {}, true), false); // its author says that it only reads
+	assert.equal(changes('mcp__apps__run', {}, false), true);
+	const handlers = [];
+	const hints = [{name: 'mcp__apps__close_view', annotations: {readOnlyHint: true}}];
+	registerReader({on: (_, handler) => handlers.push(handler), getAllTools: () => hints});
+	const call = (toolName) => handlers[0]({toolName, input: {}});
+	assert.equal(call('mcp__apps__close_issue').block, true);
+	for (const name of ['mcp__apps__close_view', 'mcp__apps__get_issue', 'bash', 'tool_search']) assert.equal(call(name), undefined, name);
 });
 
 test('check_model returns the report, past what a library printed', async () => {

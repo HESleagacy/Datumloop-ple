@@ -273,6 +273,17 @@ class Clashes(unittest.TestCase):
     lines = self.found(model((PIPE, "a", (-1, 0, 1), (30, .1, .1)))[0], hall)
     self.assertEqual((len(lines), lines[-1]), (model_check.MAX_CLASHES + 1, "and 8 more"))
 
+  def test_a_model_with_walls_of_its_own(self):
+    wall, pipe, socket = (WALL, "w", (1, -1, 0), (.2, 2, 3)), (PIPE, "a", (0, 0, 1), (3, .1, .1)), ("IfcOutlet", "s", (1, 0, 1), (.1, .1, .1))
+    def found(*boxes, others={}):
+      return asyncio.run(gate.model_clashes(model(*boxes)[0].to_string().encode(), others))
+    (kind, text), = found(wall, pipe, socket)
+    self.assertEqual(kind, "clash")
+    self.assertIn("has 1 overlap(s)", text)
+    self.assertIn("IfcPipeSegment 'a' and IfcWall 'w'", text)
+    self.assertEqual(found(wall, socket), [])
+    self.assertEqual(found(wall, (PIPE, "b", (1.3, 0, 1), (1, .1, .1))), [])
+
   def test_what_cannot_be_read_is_no_clash(self):
     good = model((PIPE, "a", (0, 0, 1), (3, .1, .1)))[0].to_string().encode()
     self.assertEqual(asyncio.run(gate.model_clashes(b"nonsense", {})), [])

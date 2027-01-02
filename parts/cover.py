@@ -178,6 +178,13 @@ _DUTY = re.compile(
     re.I,
 )
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+# An amount and its unit, and not a page, a row or a part of a name
+_VALUE = re.compile(
+    r"(?<![\w.§#-])(?<!\d,)(?<!p )(?<!p\. )(?<!page )(?<!row )(?<!sheet )(\d+(?:[.,]\d+)*)(?!-\d)"
+    r"[\s,;|]*([a-z%°µ]*)", re.I
+)
+_FILE = re.compile(r"[\w./ -]*\.(?:" + "|".join(READABLE) + r")\b", re.I)
+_ROW = re.compile(r"^\d+: ")  # what `extract` puts in front of each row of a table
 # Not "supersedes" or "superseded: rev 2", which the document that governs may say
 _OLD = re.compile(
     r"^\W*(?:superseded|withdrawn)\W*$|\b(?:is|been|status:?)\W+(?:superseded|withdrawn)\b", re.I | re.M
@@ -208,12 +215,31 @@ def duties(text: str) -> list[tuple[str, str]]:
   return list(dict.fromkeys(found))
 
 
-def _holds(line: str, clause: str, sentence: str) -> bool:
-  """Whether a row that names the document also has this demand of it."""
-  if clause and re.search(rf"(?<![\d.-]){re.escape(clause)}(?![\d-])", line, re.I):
+def _same(one: tuple[str, str], other: tuple[str, str]) -> bool:
+  """Whether two amounts can be the same: 0.15 m and 150 mm are, 15 mm and 150 mm not."""
+  (a, unit), (b, another) = one, other
+  if a.replace(",", "") == b.replace(",", ""):
     return True
-  limits = {n.strip(",.") for n in _NUMBER.findall(_HEAD.sub("", sentence))}
-  return limits <= set(_NUMBER.findall(line))
+  a, b = (re.sub(r"[.,]0+$", "", n) for n in (a, b))  # 50.0 is 50
+  if a == b:
+    return True
+  digits = [re.sub(r"[.,]", "", n).strip("0") for n in (a, b)]
+  return digits[0] == digits[1] and unit.lower() != another.lower()
+
+
+def _holds(line: str, clause: str, sentence: str) -> bool:
+  """Whether a row that names the document also has this demand of it.
+
+  A row with the clause and none of its numbers, but others, has a wrong value.
+  """
+  limits = _NUMBER.findall(_HEAD.sub("", sentence))
+  if clause:
+    rest, cited = re.subn(rf"(?<![\d.-]){re.escape(clause)}(?![\d-])", " ", line, flags=re.I)
+    if cited:
+      values = _VALUE.findall(_FILE.sub(" ", _ROW.sub("", rest)))
+      wanted = _VALUE.findall(_HEAD.sub("", sentence))
+      return not values or any(_same(v, w) for v in values for w in wanted)
+  return set(limits) <= set(_NUMBER.findall(line))
 
 
 def left_out(texts: dict[str, str], lists: Iterable[str]) -> list[tuple[str, str, str]]:
@@ -234,7 +260,7 @@ def left_out(texts: dict[str, str], lists: Iterable[str]) -> list[tuple[str, str
       continue
     title = plain(posixpath.basename(path))
     # A document often has its own number in its heading; that is no clause.
-    wanted = [("" if plain(c) in title and not c[0].isdigit() else c, s) for c, s in duties(text)]
+    wanted = [("" if plain(c) in title and not c[:1].isdigit() else c, s) for c, s in duties(text)]
     if len(text) > LONG:
       others = "\n".join(t for p, t in texts.items() if p != path and len(t) <= LONG)
       cited = set(re.findall(r"\d{1,3}(?:[.-]\d{1,3}){1,5}", others))

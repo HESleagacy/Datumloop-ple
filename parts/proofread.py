@@ -446,6 +446,23 @@ def _open(ext: str, data: bytes) -> str:
   return ""
 
 
+def imports(data: bytes) -> set[str]:
+  """Returns the first names of the modules that a Python program imports."""
+  try:
+    with warnings.catch_warnings():
+      warnings.simplefilter("ignore")
+      tree = ast.parse(data)
+  except (SyntaxError, ValueError, RecursionError, MemoryError):
+    return set()
+  names = set()
+  for node in ast.walk(tree):
+    if isinstance(node, ast.Import):
+      names |= {alias.name.split(".")[0] for alias in node.names}
+    elif isinstance(node, ast.ImportFrom):
+      names |= {node.module.split(".")[0]} if node.module else {a.name for a in node.names}
+  return names
+
+
 def closed(ext: str, data: bytes) -> str:
   """Says why a program cannot open a file, if it tried and could not."""
   try:

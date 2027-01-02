@@ -25,6 +25,8 @@
  * HPLE_MODEL=1       the check_model tool for IFC models
  * HPLE_UPLOAD=1      files for the task's own tools, named instead of typed out
  *
+ * HPLE_READER=1      this session reads the work of another and changes nothing
+ *
  * HPLE_THREAD_FILE   where it is kept what Claude was sent last; its thoughts are left
  *                    out of a conversation that was changed after them
  * HPLE_LEVEL         the thinking level for Gemini models that Pi does not know
@@ -46,6 +48,7 @@ const HOME = process.env.HPLE_HOME ?? "";
 const VIEW = process.env.HPLE_VIEW === "1";
 const MODEL = process.env.HPLE_MODEL === "1";
 const UPLOAD = process.env.HPLE_UPLOAD === "1";
+const READER = process.env.HPLE_READER === "1";
 const THREAD_FILE = process.env.HPLE_THREAD_FILE ?? "";
 const LEVEL = process.env.HPLE_LEVEL ?? "";
 const REPEATS = 3;
@@ -276,6 +279,40 @@ function registerUpload(pi: ExtensionAPI) {
 	});
 }
 
+const CHANGES =
+	/^(?:create|add|update|edit|write|delete|remove|send|insert|replace|append|upload|rename|modify|submit|approve|reject|assign|close|reopen|save|move|apply|import|patch|publish|cancel|clear|reset|register|upsert|merge|archive|restore|execute)$/;
+const READS = /^(?:get|list|read|search|find|query|fetch|show|view|describe|count|lookup|check|download|export|open|load|browse)$/;
+// Each of these is a thing as often as an act: `get_record` and `record_result`
+const MAY_CHANGE = /^(?:record|request|schedule|draft|mark|set|put|post|copy|comment|reply|forward|share|complete|resolve|sign|log|transition)$/;
+
+/**
+ * Whether a call to one of the task's applications would change something there. Its
+ * author may say so; otherwise its name does, or the action it is given.
+ */
+export function changes(tool: string, input: unknown, readOnly?: boolean): boolean {
+	if (readOnly) return false;
+	const given = (input ?? {}) as Record<string, unknown>;
+	const action = ["action", "operation", "method", "command"].map((key) => given[key]).filter((v) => typeof v === "string");
+	const words = [tool.replace(/^mcp__.+?__/, ""), ...action]
+		.join(" ")
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		.toLowerCase()
+		.split(/[^a-z]+/);
+	if (words.some((word) => CHANGES.test(word))) return true;
+	if (words.some((word) => READS.test(word))) return false;
+	return readOnly === false || words.some((word) => MAY_CHANGE.test(word));
+}
+
+/** Keeps a session from changing anything in the task's applications. */
+export function registerReader(pi: ExtensionAPI) {
+	pi.on("tool_call", (event) => {
+		if (!event.toolName.startsWith("mcp__")) return undefined;
+		const hints = pi.getAllTools().find((tool) => tool.name === event.toolName)?.annotations;
+		if (!changes(event.toolName, event.input, hints?.readOnlyHint)) return undefined;
+		return { block: true, reason: "You only read here. Say in your reply what has to change, and the engineer will do it." };
+	});
+}
+
 function registerModel(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "check_model",
@@ -383,6 +420,7 @@ export default function registerGuide(pi: ExtensionAPI) {
 	if (RECOVERY || PACE) registerNotes(pi);
 	if (VIEW) registerView(pi);
 	if (MODEL) registerModel(pi);
+	if (READER) registerReader(pi);
 	if (UPLOAD) registerUpload(pi);
 	if (THREAD_FILE || LEVEL) registerRequests(pi);
 	if (!TASK_FILE && !VIEW) return;

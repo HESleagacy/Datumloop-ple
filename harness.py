@@ -565,7 +565,7 @@ UNNAMED = (
 LEFT_OUT_PATH = "/tmp/left_out.txt"
 LEFT_OUT = (
     "These sentences demand something with a number, and no line of your list has"
-    " them:\n\n{sentences}\n\n{more}A script picked them by their words, so judge each one"
+    " them, or the line with that clause has another value:\n\n{sentences}\n\n{more}A script picked them by their words, so judge each one"
     " in its place: does it govern, and does it concern what you hand in? The wording"
     " around it can hold demands without a number too.\n\n"
 )
@@ -1292,6 +1292,7 @@ class Agent:
         HPLE_VIEW="1" if self.sees else "0",
         HPLE_MODEL="1" if self.models else "0",
         HPLE_UPLOAD="1" if self.uploads else "0",
+        HPLE_READER="1" if second else "0",
         HPLE_PACE="" if second else self.pace,  # it speaks of missing deliverables
         HPLE_LEVEL=self.level(),
     )
@@ -1559,7 +1560,7 @@ class Supervisor:
     self.named: list[str] = []
     self.watched: list[str] = []
     self.before: gate.Listing | None = None  # None: the gate cannot be used
-    self.kept: dict[str, str] = {}  # deliverable: its last sound copy
+    self.kept: dict[str, gate.Copy] = {}  # deliverable: its last sound copy
     self.waived: set[str] = set()  # paths the agent says are not needed
     self.asked: collections.Counter[str | Point] = collections.Counter()
     self.unsolved: list[gate.Finding] = []  # clashes when the gate last looked
@@ -2424,7 +2425,9 @@ class Supervisor:
     try:
       # A file that is broken now keeps its older copy.
       self.kept.update(
-          await gate.keep(self.session, self.named, self.watched, self.before)
+          await gate.keep(
+              self.session, self.named, self.watched, self.before, self.kept
+          )
       )
     except taskbridge.TaskError as exc:
       await self.session.log(f"harness: could not keep copies: {exc}")

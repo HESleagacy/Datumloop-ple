@@ -113,6 +113,29 @@ class Supervisor(TaskCase):
       self.assertEqual((self.workdir / "out/s.json").read_text(), "[2]")  # a sound change stays
       self.assertEqual("put back the last sound version" in answer, on)
 
+  async def test_a_program_that_a_later_pass_broke_comes_back(self):
+    good, bad = "def f():\n  return 1\n", "def f(:\n"
+    sound, broken = ({"hex": archive({"run.py": text}).hex()} for text in (good, bad))
+    for name, first, later in (("solve.py", good, bad), ("all.zip", sound, broken)):
+      steps = [{"write": {f"out/{name}": first}, "say": "Done."}, {"write": {f"out/{name}": later}, "say": "Checked."}]
+      _, session, _ = await self.play(steps + [{"say": "It is fine."}] * 3, f"Write out/{name}.", gate=True, proofread=True,
+                                      keep_files=True, self_check=True)
+      self.assertEqual((self.workdir / "out" / name).read_bytes(), first.encode() if first == good else bytes.fromhex(first["hex"]))
+      self.assertIn('"restored": 1', session.logs)
+
+  async def test_a_program_that_needs_a_file_nobody_asked_for(self):
+    program = {"out/solve.py": "import json, helper\nfrom parts import a\n", "out/helper.py": "x = 1\n", "work/parts/a.py": "x = 1\n"}
+    for task, asked in (("Write out/solve.py.", True), ("Write out/solve.py and out/helper.py and work/parts/a.py.", False),
+                        (f"Write out/solve.py and keep all in {self.workdir}/out/ and {self.workdir}/work/.", False)):
+      shutil.rmtree(self.workdir / "out", ignore_errors=True)
+      shutil.rmtree(self.workdir / "work", ignore_errors=True)
+      _, _, starts = await self.play([{"write": program, "say": "Done."}, {"write": {"out/solve.py": "import json\n"}, "say": "Now alone."}],
+                                     task, gate=True, proofread=True)
+      self.assertEqual(len(starts), 2 if asked else 1, task)
+      if asked:
+        self.assertIn("out/helper.py", starts[1]["prompt"])
+        self.assertIn("work/parts/a.py", starts[1]["prompt"])
+
   async def test_the_first_prompt_lists_the_files(self):
     (self.workdir / "in.csv").write_text("12345")
     _, _, starts = await self.play([GOOD, CHECKED], file_map=True, self_check=True)

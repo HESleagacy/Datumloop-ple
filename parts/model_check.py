@@ -68,6 +68,8 @@ LINKS = frozenset(
 )
 CURVE_MM = 0.05  # how far a flat face may lie from the curve it stands for
 CLASH_MM = 0.1  # a smaller overlap comes from rounded coordinates
+# What a pipe or a duct does not go through without an opening
+STRUCTURE = "IfcWall IfcSlab IfcBeam IfcColumn IfcFooting IfcPile IfcRoof".split()
 MAX_CLASHES = 12  # of them shown to the agent at once
 GRID = 10  # points along each side of the space where two solids may meet
 NOISE_MM = 0.01  # overlaps smaller than this come from rounding
@@ -508,7 +510,9 @@ def systems(model: Any) -> dict[str, set[str]]:
   found: dict[str, set[str]] = {}
   for rel in model.by_type("IfcRelAssignsToGroup"):
     if rel.RelatingGroup and rel.RelatingGroup.is_a("IfcSystem"):
-      for part in rel.RelatedObjects:
+      for part in rel.RelatedObjects or ():
+        if isinstance(part, str):
+          continue  # an id where the element itself belongs
         found.setdefault(part.GlobalId, set()).add(rel.RelatingGroup.GlobalId)
   return found
 
@@ -530,7 +534,9 @@ def clashes(data: bytes, others: dict[str, bytes]) -> list[str]:
   That is an element of the models that came with the task, or a service of
   another system. Parts of one system meet at bends, and walls meet at corners, so
   these are left out. If the model is a changed version of one that came with the
-  task, it is compared with itself, because a wall may have got an opening.
+  task, it is compared with itself, because a wall may have got an opening. A model
+  with a structure of its own is compared with that, and only its pipes, ducts and
+  other runs: a socket belongs in a wall.
 
   Args:
     data: The delivered model.
@@ -574,6 +580,13 @@ def clashes(data: bytes, others: dict[str, bytes]) -> list[str]:
     )
 
   first = [e for e in services if e.GlobalId in own and not same(e.GlobalId)]
+  built = []
+  if not known:
+    built = [
+        (f"{e.is_a()} '{e.Name or e.GlobalId}'", own[e.GlobalId])
+        for e in physical(model)
+        if e.GlobalId in own and any(e.is_a(kind) for kind in STRUCTURE)
+    ]
   if known:
     around += [
         (f"{e.is_a()} '{e.Name or e.GlobalId}'", own[e.GlobalId])
@@ -584,7 +597,8 @@ def clashes(data: bytes, others: dict[str, bytes]) -> list[str]:
   found, seen = [], set()
   for one in first:
     shape, label = own[one.GlobalId], f"{one.is_a()} '{one.Name or one.GlobalId}'"
-    found += [(overlap(shape, other), f"{label} and {name}") for name, other in around]
+    near = around + (built if one.is_a("IfcFlowSegment") or one.is_a("IfcFlowFitting") else [])
+    found += [(overlap(shape, other), f"{label} and {name}") for name, other in near]
     for two in services:
       pair = frozenset((one.GlobalId, two.GlobalId))
       if two.GlobalId not in own or len(pair) < 2 or pair in seen or pair in links:
