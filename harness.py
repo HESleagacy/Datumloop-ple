@@ -584,6 +584,22 @@ COVER = (
     " because this reply replaces your earlier one. Its first sentence is the"
     " engineering conclusion. Do not mention this check."
 )
+# The same for a memo, which answers questions and does not have to meet every rule
+COVER_MEMO = (
+    "Before the draft goes out, make sure that nothing in the files was overlooked."
+    " {lists}{gaps}Add to {path} every fact you find there that supports, changes or"
+    " contradicts an answer, and every requirement on what you hand in. One line each,"
+    " with value, unit, source file and place; never two in one line. Then add one line"
+    " for each question and demand in the statement of the task itself.\n\nAfter that,"
+    " compare each new line with what you wrote. Correct what it contradicts, answer"
+    " what is still open, and add what the reader needs in order to act, with its"
+    " source. Leave out what changes nothing for the reader. If the task asks for a list"
+    " of requirements, bring the delivered one up to date as well, in the columns that"
+    " the task prescribes.\n\nThen reply with the complete summary of what you delivered"
+    " and where, with the main results and assumptions, because this reply replaces your"
+    " earlier one. Its first sentence is the engineering conclusion. Do not mention this"
+    " check."
+)
 CRITIC_MIN_SEC = 420  # for reading a memo and for correcting it
 CRITIC_SHARE = 0.5  # of that time, for the reading
 CRITIC_NOTE = (
@@ -684,6 +700,8 @@ class Switches:
   draft: bool = False  # a first version early; stopped if there is none
   tools: bool = False  # the first prompt lists libraries and programs
   full_answer: bool = False  # ask for a final reply that stands on its own
+  own_prompt: bool = False  # a system prompt for engineering, not Pi's for coding
+  outputs: bool = False  # both ends of a long output, and what an edit changed
   recovery: bool = False  # hints on repeated failures; resume a broken session
   restart: bool = False  # an empty session when replies keep being cut off
   patience: bool = False  # wait out a model that is away or limits its rate
@@ -1247,6 +1265,8 @@ class Agent:
         or self.models
         or self.uploads
         or self.level()
+        or on.own_prompt
+        or on.outputs
         or reviewer
     )
     extra = ["-e", str(HERE / "guide.ts")] if guide else []
@@ -1635,13 +1655,13 @@ class Supervisor:
       late, self.stopped = True, False
     self.lap("work")
     letter = self.on.critic and await self.is_letter()
+    if self.on.cover and not late:
+      late = await self.cover(letter)
+      self.lap("cover")
     if letter and self.ready(self.last_call, CRITIC_MIN_SEC):
       checked = await self.critic(late)
       late = late and not checked
       self.lap("critic")
-    elif self.on.cover and not letter and not late:
-      late = await self.cover()
-      self.lap("cover")
     if (
         self.on.best
         and not checked
@@ -1776,15 +1796,19 @@ class Supervisor:
         )))
     return found
 
-  async def cover(self) -> bool:
+  async def cover(self, letter: bool = False) -> bool:
     """Sends the agent to the documents that its lists of requirements do not name.
+
+    Args:
+      letter: Whether it wrote a memo. Then the single demands in them do not count.
 
     Returns:
       Whether the clock ended this, so that something may be half done.
     """
     documents = cover.choose(self.before or {}, self.session.workdir)
     before, texts = 0, {}
-    if self.on.sweep and documents:
+    sweep = self.on.sweep and not letter
+    if sweep and documents:
       await self.sources()  # takes the texts out
       texts = await self.whole(self.readable())
     for _ in range(MAX_COVERS):
@@ -1800,7 +1824,7 @@ class Supervisor:
         await self.session.log(f"harness: the look at the lists failed: {exc!r}"[:500])
         return False
       self.tally["uncited"] = len(left)
-      if self.on.sweep:
+      if sweep:
         self.tally["left_out"] = len(demands)
       # Without progress it would only hear the same again.
       count = len(left) + len(demands)
@@ -1818,7 +1842,7 @@ class Supervisor:
       if demands:
         gaps += await self.demanded(demands)
       await self.work(
-          COVER.format(
+          (COVER_MEMO if letter else COVER).format(
               lists=f"So far {sizes}. " if sizes else "There is none so far. ",
               gaps=gaps, path=REQUIREMENTS,
           ),

@@ -25,6 +25,9 @@
  * HPLE_MODEL=1       the check_model tool for IFC models
  * HPLE_UPLOAD=1      files for the task's own tools, named instead of typed out
  *
+ * HPLE_OWN_PROMPT=1  a system prompt for engineering in place of Pi's for coding
+ * HPLE_OUTPUTS=1     long output with its start, edits with what they changed, and
+ *                    pictures with their names
  * HPLE_READER=1      this session reads the work of another and changes nothing
  *
  * HPLE_THREAD_FILE   where it is kept what Claude was sent last; its thoughts are left
@@ -48,6 +51,8 @@ const HOME = process.env.HPLE_HOME ?? "";
 const VIEW = process.env.HPLE_VIEW === "1";
 const MODEL = process.env.HPLE_MODEL === "1";
 const UPLOAD = process.env.HPLE_UPLOAD === "1";
+const OWN_PROMPT = process.env.HPLE_OWN_PROMPT === "1";
+const OUTPUTS = process.env.HPLE_OUTPUTS === "1";
 const READER = process.env.HPLE_READER === "1";
 const THREAD_FILE = process.env.HPLE_THREAD_FILE ?? "";
 const LEVEL = process.env.HPLE_LEVEL ?? "";
@@ -55,6 +60,9 @@ const REPEATS = 3;
 const PACE_MARKS = [0.4, 0.75];
 const MAX_IMAGES = 60;
 const MAX_IMAGE_CHARS = 16_000_000; // of base64, in one request
+const HEAD_CHARS = 12_000; // shown of a long output: its start
+const TAIL_CHARS = 24_000; // and its end, where the last error stands
+const MAX_DIFF_CHARS = 3_000;
 
 // tslint:disable-next-line:no-any
 type Message = any;
@@ -205,6 +213,77 @@ function registerNotes(pi: ExtensionAPI) {
 	});
 }
 
+const PREAMBLE =
+	"You work alone, through tools. Nobody reads along or answers questions, so go on until everything " +
+	"that is asked for is done and checked.";
+
+/**
+ * Takes Pi's own words out of the system prompt: that it is a coding assistant, and where the
+ * manuals of Pi are, which the task's container does not have. What the tools ask for stays.
+ */
+export function ownPrompt(options: {
+	customPrompt?: string;
+	selectedTools: string[];
+	toolGuidelines: Record<string, string[]>;
+	promptGuidelines: string[];
+	sections: Record<string, string>;
+}): void {
+	const rules = [...options.selectedTools.flatMap((name) => options.toolGuidelines[name] ?? []), ...options.promptGuidelines]
+		.map((rule) => rule.trim())
+		.filter((rule) => rule && !rule.includes("PI_*"));
+	options.customPrompt = PREAMBLE;
+	options.sections.rules = [...new Set(rules)].map((rule) => `- ${rule}`).join("\n");
+}
+
+const CUT = /\n\n\[Showing [^\]]*Full output: ([^\]]+)\]/;
+
+/**
+ * Shows a long output with its start and its end. Pi leaves out the start, where the first
+ * error stands, and names a file with all of it that commands in the task container cannot open.
+ */
+export function bothEnds(shown: string, load: (path: string) => string): string {
+	const cut = CUT.exec(shown);
+	if (!cut) return shown;
+	let all: string;
+	try {
+		all = load(cut[1]);
+	} catch {
+		return shown;
+	}
+	const rest = shown.slice(cut.index + cut[0].length); // such as the exit code
+	if (all.length <= HEAD_CHARS + TAIL_CHARS) return all.trimEnd() + rest;
+	// At the end of a line, unless a line is very long
+	const lineEnd = all.lastIndexOf("\n", HEAD_CHARS) + 1;
+	const from = lineEnd > HEAD_CHARS / 2 ? lineEnd : HEAD_CHARS;
+	const at = all.length - TAIL_CHARS;
+	const lineStart = all.indexOf("\n", at) + 1;
+	const to = lineStart && lineStart - at < TAIL_CHARS / 2 ? lineStart : at;
+	const line = (index: number) => all.slice(0, index).split("\n").length;
+	return (
+		`${all.slice(0, from).trimEnd()}\n\n[${to - from} characters are left out here, up to line ${line(to)} of ${line(all.length)}. ` +
+		`The read tool has all of it, from line ${line(from)} on: ${cut[1]}. Commands cannot open that file.]\n\n` +
+		`${all.slice(to).trimEnd()}${rest}`
+	);
+}
+
+/** Says more in the results of Pi's own tools. */
+export function registerOutputs(pi: ExtensionAPI) {
+	pi.on("tool_result", (event) => {
+		const [first, ...others] = event.content;
+		// A script that called the tool gets its result in another form.
+		if (event.parentToolCallId || first?.type !== "text") return undefined;
+		let words = first.text;
+		if (event.toolName === "bash") words = bothEnds(words, (path) => readFileSync(path, "utf8"));
+		if (event.toolName === "read") words = words.replace(/^Read image file \[/, `Image ${event.input.path} [`);
+		if (event.toolName === "edit" && !event.isError) {
+			const diff = String((event.details as { diff?: string } | undefined)?.diff ?? "");
+			const more = diff.length > MAX_DIFF_CHARS ? "\n[the rest is not shown]" : "";
+			if (diff) words += ` Changed lines, - old and + new:\n${diff.slice(0, MAX_DIFF_CHARS)}${more}`;
+		}
+		return words === first.text ? undefined : { content: [{ ...first, text: words }, ...others] };
+	});
+}
+
 interface Answer {
 	data?: string;
 	mime?: string;
@@ -351,7 +430,7 @@ function registerView(pi: ExtensionAPI) {
 			const picture = await helper("render.py", args, signal);
 			return {
 				content: [
-					{ type: "text" as const, text: picture.note ?? "" },
+					{ type: "text" as const, text: `${params.path}: ${picture.note ?? ""}` },
 					{ type: "image" as const, data: picture.data ?? "", mimeType: picture.mime ?? "" },
 				],
 				details: undefined,
@@ -416,6 +495,8 @@ function registerRequests(pi: ExtensionAPI) {
 
 // tslint:disable-next-line:no-default-export
 export default function registerGuide(pi: ExtensionAPI) {
+	if (OWN_PROMPT) pi.on("before_agent_start", (event) => ownPrompt(event.systemPromptOptions));
+	if (OUTPUTS) registerOutputs(pi); // before the notes, which stand below a result
 	if (PATIENCE) registerPatience(pi);
 	if (RECOVERY || PACE) registerNotes(pi);
 	if (VIEW) registerView(pi);

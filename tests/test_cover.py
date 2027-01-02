@@ -72,7 +72,7 @@ class Passes(TaskCase):
   async def test_a_memo_is_read_by_a_fresh_session(self):
     self.documents("rules.md", "site.md", "loads.md")
     steps = [MEMO, {"say": "1. The gap of 30 mm in rules.md is not stated."}, {"say": "The pump is accepted with a gap of 30 mm."}]
-    answer, session, starts = await self.play(steps, "Write out/memo.docx.", cover=True, critic=True, self_check=True, recovery=True)
+    answer, session, starts = await self.play(steps, "Write out/memo.docx.", critic=True, self_check=True, recovery=True)
     self.assertEqual(len(starts), 3)
     names = [s["argv"][s["argv"].index("--session-id") + 1] for s in starts]
     self.assertEqual(names, ["work", "critic", "work"])
@@ -81,6 +81,17 @@ class Passes(TaskCase):
     self.assertIn("gap of 30 mm in rules.md", starts[2]["prompt"])
     self.assertTrue(answer.startswith(steps[2]["say"]))
     self.assertEqual(self.tally(session)["critic_points"], 1)
+
+  async def test_documents_come_before_the_reader_of_a_memo(self):
+    self.documents("rules.md", "site.md", "loads.md")
+    more = {"write": {"out/requirements.csv": "need,source\nx,rules.md\ny,site.md\nz,loads.md\n"}, "say": "The memo now has all."}
+    _, session, starts = await self.play([MEMO, more, {"say": "PASS"}], "Write out/memo.docx.", cover=True, sweep=True, critic=True, self_check=True, recovery=True)
+    self.assertEqual([s["argv"][s["argv"].index("--session-id") + 1] for s in starts], ["work", "work", "critic"])
+    self.assertIn("Before the draft goes out", starts[1]["prompt"])
+    self.assertIn("site.md", starts[1]["prompt"])
+    self.assertNotIn("demand something with a number", starts[1]["prompt"])
+    self.assertEqual((self.tally(session)["covers"], self.tally(session)["uncited"]), (1, 0))
+    self.assertNotIn("left_out", self.tally(session))
 
   async def test_a_memo_without_faults_is_left_alone(self):
     answer, _, starts = await self.play([MEMO, {"say": "PASS"}], "Write out/memo.docx.", critic=True, self_check=True)

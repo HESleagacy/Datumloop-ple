@@ -51,6 +51,7 @@ level at `max`, Pi starts exactly as in the official starter.
 | `FILE_MAP`, `TOOLS` | The first prompt lists the files, and the libraries and programs |
 | `LIMITS_FIRST`, `REQUIREMENTS`, `SEARCH`, `APPLIES`, `FULL_ANSWER` | Short paragraphs of prompt: hard limits before cost; list them with sources; search layouts by program; check that a report belongs to what is there; a final reply that stands on its own |
 | `DRAFT`, `PACE` | A first version after 35% of the time at the latest; reminders of the time left |
+| `OWN_PROMPT`, `OUTPUTS` | A system prompt for engineering in place of Pi's for coding; long output with its start and its end, edits with the lines they changed, pictures with their names |
 | `RECOVERY`, `RESTART`, `PATIENCE` | Go on after a break, without the signed thoughts that Claude refuses once an earlier part of the conversation has changed; start an empty session if replies stay cut off; wait for a model that is away |
 | `KEEP_TASK`, `KEEP_FILES` | The task's words outlive a summary of the conversation; lost or broken files come back |
 | `TOKEN_LIMIT` | The work ends at 90 million tokens, since the contest allows 100 |
@@ -65,7 +66,7 @@ level at `max`, Pi starts exactly as in the official starter.
 
 - It finds missing, damaged and contradictory work. It cannot tell whether an engineering result is right, and the self-check
   is done by the same model, which can repeat its own mistake.
-- No scored results are recorded for this version yet.
+- Scores so far, on a development model only, are in [RESULTS.md](RESULTS.md).
 - The limits of Gemini 4, Gemini Helium and Claude 5.6, which Pi 1.1.0 does not know, come from documentation and have not
   been tried on a real request. That the Gemini models take pictures here is an assumption.
 - Overlaps between hollow or bent solids can be missed or have no depth. Building models above 6 MB are not checked for

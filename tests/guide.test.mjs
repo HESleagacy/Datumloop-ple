@@ -33,7 +33,8 @@ process.env.TASK_WORKDIR = '/app';
 process.env.HPLE_RECOVERY = '1';
 process.env.HPLE_PATIENCE = '1';
 process.env.HPLE_READER = '1';
-const {default: register, registerReader, changes, Failures, Pace, keepTask, limitImages, dropThoughts, passing, silence} = await import('../guide.ts');
+process.env.HPLE_OUTPUTS = '1';
+const {default: register, bothEnds, ownPrompt, registerOutputs, registerReader, changes, Failures, Pace, keepTask, limitImages, dropThoughts, passing, silence} = await import('../guide.ts');
 
 const tools = {}, events = {};
 register({registerTool: (tool) => { tools[tool.name] = tool; }, on: (name, handler) => { events[name] = handler; }});
@@ -91,7 +92,7 @@ test('time left is said once per mark, and not again in a later turn', () => {
 
 test('view_page returns a picture, or the reason why not', async () => {
 	const out = await tools.view_page.execute('1', {path: 'a.pdf', page: 2, region: '0,0,1,0.5'});
-	assert.deepEqual(out.content, [{type: 'text', text: '/app/a.pdf 2 0,0,1,0.5'}, {type: 'image', data: 'AA', mimeType: 'image/png'}]);
+	assert.deepEqual(out.content, [{type: 'text', text: 'a.pdf: /app/a.pdf 2 0,0,1,0.5'}, {type: 'image', data: 'AA', mimeType: 'image/png'}]);
 	await assert.rejects(tools.view_page.execute('1', {path: '/b.pdf', page: 9}), /no page 9/);
 });
 
@@ -127,6 +128,42 @@ test('who reads the work of another changes nothing in an application', () => {
 
 test('check_model returns the report, past what a library printed', async () => {
 	assert.equal((await tools.check_model.execute('1', {path: 'm.ifc'})).content[0].text, '/app/m.ifc');
+});
+
+test('a long output is shown with both ends, and where the rest is', () => {
+	const lines = (from, to) => Array.from({length: to - from + 1}, (_, i) => `row ${from + i}`).join('\n');
+	const shown = (n, status = '') => `${lines(n - 1999, n)}\n\n[Showing lines ${n - 1999}-${n} of ${n}. Full output: /tmp/pi-bash-1.log]${status}`;
+	const long = bothEnds(shown(20000, '\n\nCommand exited with code 1'), () => lines(1, 20000));
+	assert.match(long, /^row 1\nrow 2\n/);
+	assert.match(long, /\nrow 20000\n\nCommand exited with code 1$/);
+	const [, to, first] = /up to line (\d+) of 20000\. The read tool has all of it, from line (\d+) on: \/tmp\/pi-bash-1\.log\./.exec(long);
+	assert.ok(long.includes(`\nrow ${first - 1}\n\n[`) && long.includes(`]\n\nrow ${to}\n`), long.slice(11900, 12300));
+	assert.ok(long.length < 36500);
+	assert.equal(bothEnds(shown(2500), () => lines(1, 2500)), lines(1, 2500)); // short enough to show it all
+	const wide = bothEnds('b\n\n[Showing last 50.0KB of line 1 (line is 90KB). Full output: /tmp/x.log]', () => 'a'.repeat(45000) + 'b'.repeat(45000));
+	assert.match(wide, /^a{12000}\n\n\[54000 characters are left out here[^\]]*\]\n\nb{24000}$/);
+	assert.equal(bothEnds('short', () => assert.fail()), 'short');
+	const gone = shown(3000);
+	assert.equal(bothEnds(gone, () => { throw new Error('no file'); }), gone);
+});
+
+test('an edit says what it changed, and a picture which one it is', () => {
+	let handler;
+	registerOutputs({on: (_, h) => { handler = h; }});
+	const result = (toolName, text, more = {}) => handler({toolName, input: {path: 'a.png'}, content: [{type: 'text', text}, {type: 'image'}], ...more})?.content;
+	assert.deepEqual(result('read', 'Read image file [image/png]'), [{type: 'text', text: 'Image a.png [image/png]'}, {type: 'image'}]);
+	assert.match(result('edit', 'Done.', {details: {diff: '-1 a\n+1 b'}})[0].text, /^Done\. Changed lines, - old and \+ new:\n-1 a\n\+1 b$/);
+	assert.match(result('edit', 'Done.', {details: {diff: 'x'.repeat(9000)}})[0].text, /x{3000}\n\[the rest is not shown\]$/);
+	assert.equal(result('edit', 'Could not edit file', {isError: true, details: {}}), undefined);
+	assert.equal(result('bash', 'ok'), undefined);
+	assert.equal(result('read', 'Read image file [image/png]', {parentToolCallId: '1'}), undefined);
+});
+
+test('the system prompt keeps what the tools ask for', () => {
+	const options = {selectedTools: ['bash', 'edit'], toolGuidelines: {bash: ['You can inspect PI_* variables.'], edit: ['Match exactly.'], write: ['Not here.']}, promptGuidelines: ['Match exactly.', 'Search first.'], sections: {}};
+	ownPrompt(options);
+	assert.match(options.customPrompt, /^You work alone/);
+	assert.equal(options.sections.rules, '- Match exactly.\n- Search first.');
 });
 
 test('a helper that gives no answer says why', async () => {

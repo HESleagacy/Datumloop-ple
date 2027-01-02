@@ -35,7 +35,7 @@ READABLE = (
     " htm sec eml xml json yaml yml dxf ifc zip"
 ).split()
 LEAST = 3  # documents; with fewer nobody needs a reminder
-MAX_LISTED = 40  # documents named in one prompt
+MAX_LISTED = 120  # documents named in one prompt
 # What a list of requirements tends to be called, as a deliverable or a working file
 LIST = re.compile(r"constraint|requirement|register|compliance|criteria|acceptance", re.I)
 TABLES = ("csv", "tsv", "xlsx", "xlsm", "json", "md", "txt", "docx")

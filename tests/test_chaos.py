@@ -89,6 +89,22 @@ class Chaos(TaskCase):
         tally, _ = await self.solve(lambda number, *_: failure if number in (0, 2) else None)
         self.assertEqual((tally["passes"], tally["auto_retry_start"], tally.get("outages")), (1, 2, None))
 
+  async def test_what_the_model_is_told_and_shown(self):
+    steps = [["bash", {"command": "echo FIRST; seq 1 30000; exit 3"}], ["write", {"path": "out/result.csv", "content": "a\n1\n"}],
+             ["edit", {"path": "out/result.csv", "edits": [{"oldText": "1", "newText": "2"}]}]]
+    def act(_, body, said):
+      done = sum(m["role"] == "tool" for m in body["messages"])
+      return {"call": steps[done]} if done < len(steps) else None
+    _, bodies = await self.solve(act)
+    system = json.dumps(next(m for m in bodies[0]["messages"] if m["role"] in ("system", "developer")))
+    self.assertIn("You work alone", system)
+    self.assertIn("edits[].oldText must match exactly", system)
+    for words in ("coding assistant", "Pi documentation", "PI_*"):
+      self.assertNotIn(words, system)
+    shown = [json.dumps(m["content"]) for b in bodies for m in b["messages"] if m["role"] == "tool"]
+    self.assertTrue(any("FIRST" in t and "29999" in t and "code 3" in t for t in shown))
+    self.assertTrue(any("Changed lines" in t and "+2 2" in t for t in shown))
+
   async def test_a_long_outage(self):
     for first in (0, 1):  # from the first request on, or from the second
       with self.subTest(first):
