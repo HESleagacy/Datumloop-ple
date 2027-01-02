@@ -1,0 +1,62 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: harness-ple
+model_api: google-cloud/claude-opus-5-5
+install: >-
+  npm ci --prefix {src} --no-fund --no-audit
+  && uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
+# Each part of the harness, "1" for on. All "0" is the official Pi starter.
+env:
+  HPLE_THINKING: "high"
+  HPLE_MCP_DIRECT: "1"
+  HPLE_MCP_SEARCH: "1"
+  HPLE_MODEL_LIMITS: "1"
+  HPLE_DRAWINGS: "1"
+  HPLE_KEEP_TASK: "1"
+  HPLE_FILE_MAP: "1"
+  HPLE_MODEL_CHECK: "1"
+  HPLE_MODEL_WRITER: "1"
+  HPLE_SEARCH: "1"
+  HPLE_UPLOADS: "1"
+  HPLE_LIMITS_FIRST: "1"
+  HPLE_REQUIREMENTS: "1"
+  HPLE_DRAFT: "1"
+  HPLE_TOOLS: "1"
+  HPLE_FULL_ANSWER: "1"
+  HPLE_RECOVERY: "1"
+  HPLE_RESTART: "1"
+  HPLE_PATIENCE: "1"
+  HPLE_PACE: "1"
+  HPLE_GATE: "1"
+  HPLE_PROOFREAD: "1"
+  HPLE_CLASHES: "1"
+  HPLE_LAYOUT: "1"
+  HPLE_KEEP_FILES: "1"
+  HPLE_SYMBOLS: "1"
+  HPLE_ROUTER: "1"
+  HPLE_BARE: "1"
+  HPLE_APPLIES: "1"
+  HPLE_CLAUSES: "1"
+  HPLE_TOKEN_LIMIT: "1"
+  HPLE_COVER: "1"
+  HPLE_SWEEP: "1"
+  HPLE_CRITIC: "1"
+  HPLE_RUN_ALONE: "1"
+  HPLE_BEST: "1"
+  HPLE_SELF_CHECK: "1"
+  HPLE_ONE_TURN: "1"
+  HPLE_SECOND_WAY: "1"
